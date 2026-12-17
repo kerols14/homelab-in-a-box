@@ -1,0 +1,212 @@
+# Riverbend Dental Group: homelab in a box
+#
+#   docker compose up -d        start everything (first start takes about a minute)
+#   docker compose down         stop it (data is kept in Docker volumes)
+#   docker compose down -v      stop it and erase all data
+#
+# Passwords come from .env (copy .env.example). The defaults below are for a demo on your own computer only.
+
+name: riverbend-homelab
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # ------------------------------------------------------------------ identity
+  directory:
+    image: lldap/lldap:v0.6.4
+    <<: *restart
+    environment:
+      LLDAP_LDAP_BASE_DN: dc=riverbend,dc=lan
+      LLDAP_LDAP_HOST: 0.0.0.0          # listen on IPv4 (works everywhere, even where IPv6 is off)
+      LLDAP_HTTP_HOST: 0.0.0.0
+      LLDAP_LDAP_USER_PASS: ${DIRECTORY_ADMIN_PASSWORD:-Directory-Admin-2026}
+      LLDAP_JWT_SECRET: ${DIRECTORY_JWT_SECRET:-change-me-to-a-long-random-string}
+      LLDAP_KEY_SEED: ${DIRECTORY_KEY_SEED:-change-me-to-another-long-random-string}
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - directory-data:/data
+    ports:
+      - "17170:17170"        # web admin
+      - "3890:3890"          # LDAP
+    healthcheck:
+      test: ["CMD", "/app/lldap", "healthcheck", "--config-file", "/data/lldap_config.toml"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Creates the groups and people in directory/ the first time, and keeps them in sync on every start.
+  directory-setup:
+    image: lldap/lldap:v0.6.4
+    depends_on:
+      directory: { condition: service_healthy }
+    entrypoint: ["/app/bootstrap.sh"]
+    environment:
+      LLDAP_URL: http://directory:17170
+      LLDAP_ADMIN_USERNAME: admin
+      LLDAP_ADMIN_PASSWORD: ${DIRECTORY_ADMIN_PASSWORD:-Directory-Admin-2026}
+      DO_CLEANUP: "false"
+    volumes:
+      - ./directory/users:/bootstrap/user-configs:ro
+      - ./directory/groups:/bootstrap/group-configs:ro
+    restart: "no"
+
+  # ------------------------------------------------------------------ file server
+  authbridge:
+    build: ./authbridge
+    <<: *restart
+    depends_on:
+      directory-setup: { condition: service_completed_successfully }
+    environment:
+      LDAP_URL: ldap://directory:3890
+      LDAP_BASE_DN: dc=riverbend,dc=lan
+      LDAP_BIND_PASSWORD: ${LOOKUP_SERVICE_PASSWORD:-Lookup-Service-2026}
+      ADMIN_GROUP: it_admins
+
+  fileserver:
+    image: drakkan/sftpgo:v2.7
+    <<: *restart
+    depends_on:
+      authbridge: { condition: service_healthy }
+    environment:
+      SFTPGO_DATA_PROVIDER__EXTERNAL_AUTH_HOOK: http://authbridge:8000/auth
+      SFTPGO_DATA_PROVIDER__EXTERNAL_AUTH_SCOPE: "1"              # passwords go to the directory
+      SFTPGO_LOADDATA_FROM: /etc/sftpgo-setup/folders.json        # the shared folders, created at start
+      SFTPGO_LOADDATA_MODE: "0"                                    # add new ones, update existing ones
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
+      SFTPGO_DEFAULT_ADMIN_USERNAME: admin
+      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${FILESERVER_ADMIN_PASSWORD:-Fileserver-Admin-2026}
+      SFTPGO_WEBDAVD__BINDINGS__0__PORT: "8090"                   # map it as a network drive
+      SFTPGO_TELEMETRY__BIND_PORT: "10000"                        # /metrics for Prometheus
+      SFTPGO_TELEMETRY__BIND_ADDRESS: ""
+      SFTPGO_COMMON__DEFENDER__ENABLED: "true"                    # block addresses that keep guessing
+      SFTPGO_COMMON__DEFENDER__THRESHOLD: "15"
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - fileserver-data:/srv/sftpgo
+      - fileserver-config:/var/lib/sftpgo
+      - ./fileserver/folders.json:/etc/sftpgo-setup/folders.json:ro
+    ports:
+      - "8081:8080"          # web file browser and admin
+      - "2022:2022"          # SFTP
+      - "8090:8090"          # WebDAV (network drive)
+
+  # ------------------------------------------------------------------ backups
+  # Nightly verified backups of the directory and the file server (see backup/backup.py).
+  # Runs as root only to read the file server's private host keys; every source is mounted read only.
+  backup:
+    image: python:3.13-alpine
+    <<: *restart
+    depends_on:
+      directory-setup: { condition: service_completed_successfully }
+    command: ["python", "-u", "/app/backup.py"]
+    environment:
+      BACKUP_SOURCES: directory=/source/directory,fileserver-files=/source/fileserver-files,fileserver-config=/source/fileserver-config
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-7}
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - ./backup/backup.py:/app/backup.py:ro
+      - directory-data:/source/directory:ro
+      - fileserver-data:/source/fileserver-files:ro
+      - fileserver-config:/source/fileserver-config:ro
+      - backups:/backups
+    ports:
+      - "9200:9200"          # POST /run to take a backup now, GET /backups to list them
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9200/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ------------------------------------------------------------------ monitoring
+  prometheus:
+    image: prom/prometheus:v3.9.0
+    <<: *restart
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.cors.origin=.*                                      # the portal page reads service status
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.29.0
+    <<: *restart
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    environment:
+      TZ: ${TZ:-America/New_York}     # times in the alert emails
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "9093:9093"
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.27.0
+    <<: *restart
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./monitoring/blackbox:/etc/blackbox:ro
+
+  node-exporter:
+    image: prom/node-exporter:v1.10.2
+    <<: *restart
+    command: ["--path.procfs=/host/proc", "--path.sysfs=/host/sys", "--path.rootfs=/rootfs"]
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+
+  grafana:
+    image: grafana/grafana:12.4.0
+    <<: *restart
+    depends_on:
+      directory-setup: { condition: service_completed_successfully }
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-Grafana-Admin-2026}
+      GF_AUTH_LDAP_ENABLED: "true"
+      GF_AUTH_LDAP_CONFIG_FILE: /etc/grafana/ldap.toml
+      GF_AUTH_LDAP_ALLOW_SIGN_UP: "true"
+      LDAP_BIND_PASSWORD: ${LOOKUP_SERVICE_PASSWORD:-Lookup-Service-2026}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/homelab.json
+      GF_USERS_DEFAULT_THEME: dark
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - ./monitoring/grafana/ldap.toml:/etc/grafana/ldap.toml:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
+  # Catches the alert emails, so you can read them at http://localhost:8025 without a real mail server.
+  mailpit:
+    image: axllent/mailpit:v1.28
+    <<: *restart
+    environment:
+      TZ: ${TZ:-America/New_York}
+    ports:
+      - "8025:8025"
+
+  # ------------------------------------------------------------------ start page
+  portal:
+    image: nginx:1.29-alpine
+    <<: *restart
+    volumes:
+      - ./portal:/usr/share/nginx/html:ro
+    ports:
+      - "8080:80"
+
+volumes:
+  directory-data:
+  fileserver-data:
+  fileserver-config:
+  prometheus-data:
+  grafana-data:
+  backups:

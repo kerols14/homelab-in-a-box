@@ -1,0 +1,31 @@
+# Grafana signs people in with their directory account.
+# IT admins get the Admin role; everyone else in the directory can view dashboards.
+[[servers]]
+host = "directory"
+port = 3890
+use_ssl = false
+start_tls = false
+
+# A read-only service account looks people up. The password comes from docker-compose.yml.
+bind_dn = "uid=svc_lookup,ou=people,dc=riverbend,dc=lan"
+bind_password = "${LDAP_BIND_PASSWORD}"
+
+# Only people in one of these groups may sign in to Grafana.
+search_filter = "(&(uid=%s)(|(memberOf=cn=it_admins,ou=groups,dc=riverbend,dc=lan)(memberOf=cn=management,ou=groups,dc=riverbend,dc=lan)))"
+search_base_dns = ["ou=people,dc=riverbend,dc=lan"]
+
+[servers.attributes]
+member_of = "memberOf"
+email = "mail"
+name = "givenName"
+surname = "sn"
+username = "uid"
+
+[[servers.group_mappings]]
+group_dn = "cn=it_admins,ou=groups,dc=riverbend,dc=lan"
+org_role = "Admin"
+grafana_admin = true
+
+[[servers.group_mappings]]
+group_dn = "cn=management,ou=groups,dc=riverbend,dc=lan"
+org_role = "Viewer"

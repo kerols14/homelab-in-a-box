@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riverbend homelab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23338ced'/%3E%3Cpath d='M6 9h12M6 15h12' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { --bg: #0b1020; --panel: #121a30; --panel2: #151f3a; --line: #222d4a; --ink: #e8ecf6; --muted: #8b95b2; --accent: #338ced;
+          --up: #34d399; --down: #f43f5e; --warn: #facc15; --unknown: #8b95b2; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink);
+         background: radial-gradient(900px 500px at 80% -10%, #16224a, var(--bg) 65%) fixed, var(--bg); }
+  main { max-width: 1160px; margin: 0 auto; padding: 40px 24px 60px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; margin-bottom: 26px; }
+  .brand { display: flex; gap: 14px; align-items: center; }
+  .logo { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center;
+          background: linear-gradient(135deg, #338ced, #6366f1); box-shadow: 0 0 30px rgba(51, 140, 237, .35); }
+  h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; }
+  .sub { color: var(--muted); margin: 2px 0 0; }
+  .summary { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 99px;
+             background: var(--panel); border: 1px solid var(--line); font-weight: 600; font-size: 14px; }
+  .summary small { color: var(--muted); font-weight: 500; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--unknown); flex: none; }
+  .dot.up { background: var(--up); box-shadow: 0 0 0 4px rgba(52, 211, 153, .15); }
+  .dot.down { background: var(--down); box-shadow: 0 0 0 4px rgba(244, 63, 94, .18); animation: blink 1.2s infinite; }
+  .dot.warn { background: var(--warn); box-shadow: 0 0 0 4px rgba(250, 204, 21, .15); }
+  @keyframes blink { 50% { opacity: .35; } }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 32px 0 12px;
+       display: flex; justify-content: space-between; align-items: baseline; }
+  h2 span { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 400; }
+
+  /* at a glance */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .kpi { padding: 16px 18px; border-radius: 14px; background: linear-gradient(180deg, var(--panel2), var(--panel)); border: 1px solid var(--line); }
+  .kpi .label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+  .kpi .value { font-size: 30px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .value small { font-size: 15px; color: var(--muted); font-weight: 600; }
+  .kpi .foot { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .kpi.good .value { color: var(--up); } .kpi.bad .value { color: var(--down); } .kpi.warn .value { color: var(--warn); }
+
+  /* alerts */
+  .alerts { display: grid; gap: 10px; }
+  .alert { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; padding: 14px 16px; border-radius: 14px;
+           background: linear-gradient(90deg, rgba(244, 63, 94, .12), var(--panel) 55%); border: 1px solid rgba(244, 63, 94, .45); }
+  .alert.warning { background: linear-gradient(90deg, rgba(250, 204, 21, .10), var(--panel) 55%); border-color: rgba(250, 204, 21, .4); }
+  .alert.pending { background: var(--panel); border-color: var(--line); border-style: dashed; }
+  .alert .sev { font-size: 11px; font-weight: 800; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; background: var(--down); color: #fff; margin-top: 2px; }
+  .alert.warning .sev { background: var(--warn); color: #1b1600; }
+  .alert.pending .sev { background: #26314f; color: var(--muted); }
+  .alert h3 { margin: 0; font-size: 15.5px; }
+  .alert p { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; }
+  .alert .fix { margin-top: 7px; font-size: 13px; color: var(--ink); }
+  .alert .fix b { color: var(--accent); font-weight: 700; margin-right: 4px; }
+  .alert .since { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+  .quiet { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 14px; background: var(--panel);
+           border: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .quiet svg { flex: none; }
+
+  /* services */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .card { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 14px; background: linear-gradient(180deg, var(--panel2), var(--panel));
+          border: 1px solid var(--line); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+  a.card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .card.is-down { border-color: rgba(244, 63, 94, .55); }
+  .card .top { display: flex; justify-content: space-between; align-items: center; }
+  .card h3 { margin: 0; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; flex: 1; }
+  .card .stats { display: grid; grid-template-columns: auto auto 1fr; gap: 14px; align-items: end; font-size: 12px; color: var(--muted); }
+  .card .stats b { display: block; color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .card .stats svg { width: 100%; height: 30px; }
+  .card .meta { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 9px; }
+  .card .meta code { color: var(--ink); }
+  .state { font-size: 12px; font-weight: 700; letter-spacing: .04em; display: flex; gap: 7px; align-items: center; color: var(--muted); }
+  .state.up { color: var(--up); } .state.down { color: var(--down); }
+
+  code { font: 13px ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .yes { color: var(--up); } .no { color: var(--muted); }
+  .note { color: var(--muted); font-size: 13.5px; margin-top: 12px; }
+
+  .jobs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .job { padding: 16px 18px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+  .job h3 { margin: 0 0 4px; font-size: 15px; }
+  .job p { margin: 0 0 10px; color: var(--muted); font-size: 13.5px; }
+  .job pre { margin: 0; padding: 10px 12px; border-radius: 9px; background: #0a0f1e; border: 1px solid var(--line); overflow-x: auto; color: #b9c6ea; }
+
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; counter-reset: step; }
+  .flow div { padding: 16px; border-radius: 14px; border: 1px dashed var(--line); font-size: 14px; color: var(--muted); counter-increment: step; }
+  .flow div::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+                      background: #1c2a52; color: var(--accent); font-weight: 700; font-size: 12.5px; margin-bottom: 8px; }
+  .flow b { color: var(--ink); }
+  @media (max-width: 900px) { .grid, .flow, .kpis { grid-template-columns: 1fr 1fr; } .jobs { grid-template-columns: 1fr; } }
+  @media (max-width: 600px) { .grid, .flow, .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></div>
+      <div><h1>Riverbend homelab</h1><p class="sub">One directory account for files and monitoring. Started with one command.</p></div>
+    </div>
+    <div class="summary" id="summary"><span class="dot"></span><span>Checking services…</span></div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Alerts <span id="alerts-note"></span></h2>
+  <div class="alerts" id="alerts"></div>
+
+  <h2>Services <span>Uptime over the last 24 hours · response time over the last hour</span></h2>
+  <div class="grid" id="services"></div>
+
+  <h2>Try it: people in the directory</h2>
+  <table>
+    <thead><tr><th>Sign in as</th><th>Groups</th><th>File server folders</th><th>Grafana</th></tr></thead>
+    <tbody>
+      <tr><td><code>scarter</code> Sam Carter</td><td>it_admins</td><td>All shares, can change files</td><td class="yes">Admin</td></tr>
+      <tr><td><code>mlopez</code> Maria Lopez</td><td>front_desk</td><td>Front Desk, Everyone</td><td class="no">No access</td></tr>
+      <tr><td><code>lbennett</code> Laura Bennett</td><td>clinical</td><td>Clinical, Everyone</td><td class="no">No access</td></tr>
+      <tr><td><code>radams</code> Rachel Adams</td><td>management</td><td>Management, Everyone, Front Desk (read only)</td><td class="yes">Viewer</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Every demo account uses the password <code>Riverbend-Demo-2026</code>. Change the passwords in <code>.env</code> and <code>directory/users/</code> before using this anywhere but your own computer.</p>
+
+  <h2>Everyday IT jobs <span>Run from the homelab folder</span></h2>
+  <div class="jobs">
+    <div class="job"><h3>Someone new starts</h3><p>Creates the account, puts them in their group and prints a temporary password.</p>
+      <pre><code>python scripts/labctl.py onboard tnguyen --name "Tom Nguyen" --group front_desk</code></pre></div>
+    <div class="job"><h3>Someone leaves</h3><p>Locks the account at once, removes every group, and stops a restart from bringing it back.</p>
+      <pre><code>python scripts/labctl.py offboard tnguyen</code></pre></div>
+    <div class="job"><h3>Quarterly access review</h3><p>Who can open which folder and why, with anything odd flagged, ready to sign off.</p>
+      <pre><code>python scripts/labctl.py review --out access-review.md</code></pre></div>
+    <div class="job"><h3>A file was deleted</h3><p>Puts the shared files back from the newest verified backup. Takes about 10 seconds.</p>
+      <pre><code>python scripts/restore.py latest --only files</code></pre></div>
+  </div>
+
+  <h2>Break something and watch</h2>
+  <div class="flow">
+    <div><b>Stop a service.</b><br><code>docker compose stop fileserver</code></div>
+    <div><b>Its card above turns red</b> within 15 seconds, and Grafana's timeline shows the outage.</div>
+    <div><b>After a minute</b> the alert appears above with its fix, and Alertmanager emails the IT team.</div>
+    <div><b>Read the email</b> in the alert inbox, then <code>docker compose start fileserver</code>. A "resolved" email follows.</div>
+  </div>
+</main>
+
+<script>
+// Everything on this page comes straight from Prometheus, so it shows exactly what monitoring sees.
+const PROMETHEUS = `${location.protocol}//${location.hostname}:9090`;
+const host = location.hostname;
+const SERVICES = [
+  { name: "Directory", probe: ["Directory web admin", "Directory (LDAP)"], port: 17170, about: "LLDAP: people and groups. One account for everything below.", login: "admin" },
+  { name: "File server", probe: ["File server web", "File server (SFTP)", "File server (WebDAV)"], port: 8081, path: "/web/client",
+    about: "SFTPGo: shared folders by group, in the browser, over SFTP (port 2022) or as a network drive (WebDAV, port 8090).", login: "any person below" },
+  { name: "Grafana", probe: ["Grafana"], port: 3000, about: "Dashboards: services, sign-ins, failed passwords, backups, CPU, memory, disk.", login: "scarter or radams" },
+  { name: "Alert inbox", probe: ["Mail inbox"], port: 8025, about: "Mailpit catches the alert emails, so you can read them without a mail server.", login: "none" },
+  { name: "Backups", job: "backup", port: 9200, path: "/backups", about: "Verified backups of the directory and the files every night, kept for 7 days.", login: "none" },
+  { name: "Prometheus", job: "prometheus", port: 9090, path: "/alerts", about: "Collects the numbers every 15 seconds and decides when an alert fires.", login: "none" },
+];
+
+async function q(query) {
+  const res = await fetch(`${PROMETHEUS}/api/v1/query?query=${encodeURIComponent(query)}`);
+  return (await res.json()).data.result;
+}
+async function qrange(query, seconds, step) {
+  const end = Date.now() / 1000;
+  const url = `${PROMETHEUS}/api/v1/query_range?query=${encodeURIComponent(query)}&start=${end - seconds}&end=${end}&step=${step}`;
+  return (await (await fetch(url)).json()).data.result;
+}
+const byService = (rows) => Object.fromEntries(rows.map((r) => [r.metric.service ?? r.metric.job, Number(r.value[1])]));
+const byJob = (rows) => Object.fromEntries(rows.map((r) => [r.metric.job, Number(r.value[1])]));
+const scalar = (rows) => (rows.length ? Number(rows[0].value[1]) : null);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+function ago(seconds) {
+  if (seconds < 90) return `${Math.round(seconds)}s`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 172800) return `${(seconds / 3600).toFixed(seconds < 36000 ? 1 : 0)} h`;
+  return `${Math.round(seconds / 86400)} days`;
+}
+
+function sparkline(points) {
+  if (!points || points.length < 2) return "";
+  const max = Math.max(...points, 0.001), w = 120, h = 30;
+  const xy = points.map((v, i) => `${(i / (points.length - 1)) * w},${h - 2 - (v / max) * (h - 6)}`);
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points="0,${h} ${xy.join(" ")} ${w},${h}" fill="rgba(51,140,237,.14)" stroke="none"/>
+    <polyline points="${xy.join(" ")}" fill="none" stroke="#338ced" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function kpi(label, value, foot, cls = "") {
+  return `<div class="kpi ${cls}"><div class="label">${label}</div><div class="value">${value}</div><div class="foot">${foot}</div></div>`;
+}
+
+function render(d) {
+  const grid = document.getElementById("services");
+  const summary = document.getElementById("summary");
+  if (!d) {
+    summary.innerHTML = `<span class="dot down"></span><span>Can't reach Prometheus yet</span>`;
+    document.getElementById("kpis").innerHTML = "";
+    document.getElementById("alerts").innerHTML = `<div class="quiet">Waiting for Prometheus at port 9090…</div>`;
+  }
+  const status = d ? d.status : null;
+
+  grid.innerHTML = SERVICES.map((s) => {
+    const keys = s.probe || [s.job];
+    const source = s.probe ? status : d && d.jobs;
+    const values = keys.map((k) => (source ? source[k] : undefined));
+    const known = !!source && values.every((v) => v !== undefined);
+    const up = known && values.every((v) => v === 1);
+    const cls = !known ? "" : up ? "up" : "down";
+    const label = !known ? "UNKNOWN" : up ? "UP" : "DOWN";
+    const uptimes = keys.map((k) => d && (s.probe ? d.uptime : d.jobUptime)[k]).filter((v) => v !== undefined);
+    const uptime = uptimes.length ? Math.min(...uptimes) : null;
+    const ms = s.probe && d ? Math.max(...keys.map((k) => d.latency[k] || 0)) * 1000 : null;
+    const spark = s.probe && d ? d.spark[s.probe[0]] : null;
+    const stats = d ? `<div class="stats">
+        <span>Uptime<b>${uptime === null ? "–" : (uptime * 100).toFixed(uptime === 1 ? 0 : 2) + "%"}</b></span>
+        <span>${s.probe ? "Response" : ""}<b>${ms === null ? "" : ms < 1 ? "<1 ms" : Math.round(ms) + " ms"}</b></span>
+        ${sparkline(spark)}</div>` : "";
+    return `<a class="card ${cls === "down" ? "is-down" : ""}" href="http://${host}:${s.port}${s.path || "/"}" target="_blank" rel="noopener">
+      <div class="top"><h3>${s.name}</h3><span class="state ${cls}"><span class="dot ${cls}"></span>${label}</span></div>
+      <p>${s.about}</p>${stats}
+      <div class="meta"><span>Port <code>${s.port}</code></span><span>${s.login ? "Sign in: " + s.login : ""}</span></div></a>`;
+  }).join("");
+  if (!d) return;
+
+  const probes = Object.values(status), downCount = probes.filter((v) => v !== 1).length;
+  const firing = d.alerts.filter((a) => a.state === "firing");
+  summary.innerHTML = downCount
+    ? `<span class="dot down"></span><span>${downCount} of ${probes.length} checks failing</span>`
+    : firing.length
+      ? `<span class="dot warn"></span><span>All ${probes.length} checks passing <small>· ${firing.length} alert${firing.length > 1 ? "s" : ""}</small></span>`
+      : `<span class="dot up"></span><span>All ${probes.length} checks passing</span>`;
+
+  const backupAge = d.backupTs ? Date.now() / 1000 - d.backupTs : null;
+  const backupCls = backupAge === null || d.backupOk === 0 ? "bad" : backupAge > 26 * 3600 ? "bad" : "good";
+  document.getElementById("kpis").innerHTML = [
+    kpi("Services up", `${probes.length - downCount}<small> / ${probes.length}</small>`, "health checks every 15 s", downCount ? "bad" : "good"),
+    kpi("Alerts firing", firing.length, firing.length ? Object.entries(firing.reduce((c, a) => ({ ...c, [a.labels.alertname]: (c[a.labels.alertname] || 0) + 1 }), {})).map(([n, k]) => esc(n) + (k > 1 ? ` ×${k}` : "")).join(", ") : "nothing needs you", firing.length ? "bad" : "good"),
+    kpi("Last verified backup", backupAge === null ? "never" : ago(backupAge) + "<small> ago</small>",
+        d.backupPeople ? `test restore found ${d.backupPeople} accounts` : "waiting for the first run", backupCls),
+    kpi("Sign-ins today", Math.round(d.signins ?? 0), `${Math.round(d.failed ?? 0)} failed in the last hour`, (d.failed ?? 0) >= 10 ? "warn" : ""),
+  ].join("");
+
+  const alerts = document.getElementById("alerts");
+  const shown = [...d.alerts].sort((a, b) => (a.state === b.state ? 0 : a.state === "firing" ? -1 : 1));
+  document.getElementById("alerts-note").textContent = shown.length ? "From Prometheus, with what to do about each" : "";
+  alerts.innerHTML = shown.length
+    ? shown.map((a) => {
+        const sev = a.state === "pending" ? "pending" : a.labels.severity || "warning";
+        const since = (Date.now() - Date.parse(a.activeAt)) / 1000;
+        return `<div class="alert ${sev}"><span class="sev">${a.state === "pending" ? "PENDING" : sev.toUpperCase()}</span>
+          <div><h3>${esc(a.annotations.summary || a.labels.alertname)}</h3><p>${esc(a.annotations.description)}</p>
+          ${a.annotations.fix ? `<div class="fix"><b>Fix</b>${esc(a.annotations.fix)}</div>` : ""}</div>
+          <span class="since">${a.state === "pending" ? "for" : "since"} ${ago(since)}</span></div>`;
+      }).join("")
+    : `<div class="quiet"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+       All quiet. ${d.ruleCount} alert rules are watching services, sign-ins, backups and the host.</div>`;
+}
+
+async function refresh() {
+  try {
+    const [status, uptime, latency, jobs, jobUptime, alertsRes, rulesRes, spark, backupTs, backupOk, backupPeople, signins, failed] = await Promise.all([
+      q("probe_success"),
+      q("avg_over_time(probe_success[24h])"),
+      q("probe_duration_seconds"),
+      q('up{job=~"backup|prometheus"}'),
+      q('avg_over_time(up{job=~"backup|prometheus"}[24h])'),
+      fetch(`${PROMETHEUS}/api/v1/alerts`).then((r) => r.json()),
+      fetch(`${PROMETHEUS}/api/v1/rules?type=alert`).then((r) => r.json()),
+      qrange("probe_duration_seconds", 3600, 60),
+      q("homelab_backup_last_success_timestamp_seconds > 0"),
+      q("homelab_backup_last_run_ok"),
+      q("homelab_backup_restore_check_people"),
+      q('sum(increase(homelab_fileserver_logins_total{result="success"}[24h]))'),
+      q('sum(increase(homelab_fileserver_logins_total{result=~"bad_password|unknown_user"}[1h]))'),
+    ]);
+    render({
+      status: byService(status), uptime: byService(uptime), latency: byService(latency),
+      jobs: byJob(jobs), jobUptime: byJob(jobUptime), ruleCount: rulesRes.data.groups.reduce((n, g) => n + g.rules.length, 0),
+      alerts: alertsRes.data.alerts,
+      spark: Object.fromEntries(spark.map((r) => [r.metric.service, r.values.map((v) => Number(v[1]))])),
+      backupTs: scalar(backupTs), backupOk: scalar(backupOk), backupPeople: scalar(backupPeople),
+      signins: scalar(signins), failed: scalar(failed),
+    });
+  } catch (e) {
+    render(null);
+  }
+}
+render(null);
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "id": "svc_lookup",
+  "email": "svc_lookup@riverbend.lan",
+  "displayName": "Directory lookup (service)",
+  "password": "Lookup-Service-2026",
+  "groups": [
+    "lldap_strict_readonly"
+  ]
+}

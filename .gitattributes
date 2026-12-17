@@ -1,0 +1,6 @@
+# Keep Unix line endings in every text file, so configs and scripts work the same
+# when the project is cloned on Windows.
+* text=auto eol=lf
+*.png binary
+*.gif binary
+*.ico binary

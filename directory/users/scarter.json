@@ -1,0 +1,11 @@
+{
+  "id": "scarter",
+  "email": "scarter@riverbend.lan",
+  "displayName": "Sam Carter",
+  "firstName": "Sam",
+  "lastName": "Carter",
+  "password": "Riverbend-Demo-2026",
+  "groups": [
+    "it_admins"
+  ]
+}

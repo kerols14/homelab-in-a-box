@@ -1,0 +1,25 @@
+{
+  "folders": [
+    {
+      "name": "front-desk",
+      "mapped_path": "/srv/sftpgo/data/shares/front-desk",
+      "description": "Front Desk share. Who can use it is set in authbridge/shares.toml."
+    },
+    {
+      "name": "clinical",
+      "mapped_path": "/srv/sftpgo/data/shares/clinical",
+      "description": "Clinical share. Who can use it is set in authbridge/shares.toml."
+    },
+    {
+      "name": "management",
+      "mapped_path": "/srv/sftpgo/data/shares/management",
+      "description": "Management share. Who can use it is set in authbridge/shares.toml."
+    },
+    {
+      "name": "everyone",
+      "mapped_path": "/srv/sftpgo/data/shares/everyone",
+      "description": "Everyone share. Who can use it is set in authbridge/shares.toml."
+    }
+  ],
+  "version": 17
+}

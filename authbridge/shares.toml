@@ -1,0 +1,28 @@
+# Shared folders on the file server, and which directory groups can use them.
+# "write" groups can add, change and delete files. "read" groups can only open and download.
+# Members of it_admins can write everywhere (see ADMIN_GROUP in docker-compose.yml).
+# Everyone also gets a private home folder that only they can see.
+
+[[share]]
+name = "Front Desk"            # what people see in the file server
+folder = "front-desk"          # the folder on disk
+write = ["front_desk"]
+read = ["management"]
+
+[[share]]
+name = "Clinical"
+folder = "clinical"
+write = ["clinical"]
+read = []
+
+[[share]]
+name = "Management"
+folder = "management"
+write = ["management"]
+read = []
+
+[[share]]
+name = "Everyone"
+folder = "everyone"
+write = ["front_desk", "clinical", "management"]
+read = []

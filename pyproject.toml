@@ -1,0 +1,14 @@
+# Settings for the code checks. Nothing here needs installing to run the project.
+#   python -m pytest        runs the tests
+#   ruff check .            checks the code style (pip install ruff)
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, bugbear, pyupgrade, simplify and import order
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

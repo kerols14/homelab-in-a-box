@@ -1,0 +1,33 @@
+{{/* The alert email. Plain inline styles, because email clients ignore style sheets. */}}
+{{ define "riverbend.email" }}
+<!doctype html>
+<html><body style="margin:0;padding:24px;background:#eef1f7;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1b2333;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #dde3ee;">
+  <tr><td style="padding:18px 24px;background:{{ if eq .Status "resolved" }}#0f9f6e{{ else if eq .CommonLabels.severity "critical" }}#d92d4b{{ else }}#c98a04{{ end }};color:#ffffff;">
+    <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.9;">Riverbend homelab · {{ if eq .Status "resolved" }}resolved{{ else }}{{ .CommonLabels.severity }}{{ end }}</div>
+    <div style="font-size:20px;font-weight:700;margin-top:4px;">
+      {{ if eq .Status "resolved" }}Fixed: {{ end }}{{ if .CommonAnnotations.summary }}{{ .CommonAnnotations.summary }}{{ else }}{{ .CommonLabels.alertname }} on {{ .CommonLabels.container }}{{ end }}
+    </div>
+  </td></tr>
+  {{ range .Alerts }}
+  <tr><td style="padding:18px 24px 6px;border-bottom:1px solid #eef1f7;">
+    {{ if gt (len $.Alerts) 1 }}<div style="font-size:15px;font-weight:700;">{{ .Annotations.summary }}</div>{{ end }}
+    <div style="font-size:14px;color:#4a566e;margin-top:4px;line-height:1.5;">{{ .Annotations.description }}</div>
+    {{ if and .Annotations.fix (eq .Status "firing") }}
+    <div style="margin:12px 0 10px;padding:10px 12px;background:#f2f6ff;border-left:4px solid #338ced;border-radius:6px;font-size:14px;line-height:1.5;">
+      <b style="color:#1f6fd1;">What to do:</b> {{ .Annotations.fix }}
+    </div>{{ end }}
+    <div style="font-size:12px;color:#8a94a8;margin-bottom:12px;">
+      Started {{ .StartsAt.Local.Format "Mon 2 Jan, 3:04 PM" }}{{ if eq .Status "resolved" }} · fixed {{ .EndsAt.Local.Format "3:04 PM" }}{{ end }}
+    </div>
+  </td></tr>
+  {{ end }}
+  <tr><td style="padding:16px 24px 22px;">
+    <a href="http://localhost:8080" style="display:inline-block;padding:10px 16px;background:#338ced;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;font-size:14px;">Open the start page</a>
+    <a href="http://localhost:3000" style="display:inline-block;padding:10px 16px;margin-left:8px;color:#338ced;text-decoration:none;font-weight:600;font-size:14px;">Grafana dashboard</a>
+    <div style="font-size:12px;color:#8a94a8;margin-top:14px;">Sent by Alertmanager to the IT team. You'll get another email when this is fixed.</div>
+  </td></tr>
+</table></td></tr></table>
+</body></html>
+{{ end }}

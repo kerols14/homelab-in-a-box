@@ -1,0 +1,67 @@
+# What Prometheus watches. Every 15 seconds it collects numbers from each target below.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    site: riverbend-homelab
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  # Is each service up and answering? The blackbox exporter tries them the way a person would.
+  # "container" is the Compose service, so an alert can say exactly what to restart.
+  - job_name: services-http
+    metrics_path: /probe
+    params: { module: [http_2xx] }
+    static_configs:
+      - targets: ["http://directory:17170/health"]
+        labels: { service: "Directory web admin", container: directory }
+      - targets: ["http://fileserver:8080/healthz"]
+        labels: { service: "File server web", container: fileserver }
+      - targets: ["http://grafana:3000/api/health"]
+        labels: { service: "Grafana", container: grafana }
+      - targets: ["http://mailpit:8025/livez"]
+        labels: { service: "Mail inbox", container: mailpit }
+      - targets: ["http://portal/"]
+        labels: { service: "Start page", container: portal }
+    relabel_configs: &probe
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115
+
+  - job_name: services-tcp
+    metrics_path: /probe
+    params: { module: [tcp_connect] }
+    static_configs:
+      - targets: ["directory:3890"]
+        labels: { service: "Directory (LDAP)", container: directory }
+      - targets: ["fileserver:2022"]
+        labels: { service: "File server (SFTP)", container: fileserver }
+      - targets: ["fileserver:8090"]
+        labels: { service: "File server (WebDAV)", container: fileserver }
+    relabel_configs: *probe
+
+  # Numbers the services report about themselves.
+  - job_name: authbridge
+    static_configs: [{ targets: ["authbridge:8000"], labels: { service: "Auth bridge" } }]
+  - job_name: fileserver
+    static_configs: [{ targets: ["fileserver:10000"], labels: { service: "File server" } }]
+  - job_name: backup
+    static_configs: [{ targets: ["backup:9200"], labels: { service: "Backups" } }]
+  - job_name: host
+    static_configs: [{ targets: ["node-exporter:9100"], labels: { service: "Host" } }]
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]
+  - job_name: alertmanager
+    static_configs: [{ targets: ["alertmanager:9093"] }]
+  - job_name: grafana
+    static_configs: [{ targets: ["grafana:3000"] }]

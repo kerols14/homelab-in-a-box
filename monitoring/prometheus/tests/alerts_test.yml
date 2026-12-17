@@ -1,0 +1,83 @@
+# Unit tests for the alert rules, run with Prometheus's own promtool (see .github/workflows/ci.yml):
+#
+#   docker run --rm -v "$PWD/monitoring/prometheus:/p" -w /p --entrypoint promtool prom/prometheus:v3.9.0 test rules tests/alerts_test.yml
+#
+# Each test feeds made-up numbers in and checks which alerts fire, and when.
+rule_files:
+  - ../alerts.yml
+evaluation_interval: 15s
+
+tests:
+  - name: a service that stops answering pages the IT team after a minute, not before
+    interval: 15s
+    input_series:
+      - series: 'probe_success{service="File server web", container="fileserver", instance="http://fileserver:8080/healthz"}'
+        values: "1 1 1 1 0 0 0 0 0 0 0"     # down from 1m onwards
+    alert_rule_test:
+      - eval_time: 1m30s
+        alertname: ServiceDown
+        exp_alerts: []                     # down for 30s: pending, no email yet
+      - eval_time: 2m30s
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels: { severity: critical, service: "File server web", container: fileserver, instance: "http://fileserver:8080/healthz" }
+            exp_annotations:
+              summary: "File server web is down"
+              description: "File server web (http://fileserver:8080/healthz) has not answered for over a minute."
+              fix: "Run docker compose logs --tail 50 fileserver to see why, then docker compose restart fileserver."
+
+  - name: a few typos are normal, a burst of failed sign-ins is password guessing
+    interval: 30s
+    input_series:
+      - series: 'homelab_fileserver_logins_total{result="bad_password"}'
+        values: "0 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3+5x6"   # 3 typos, then 30 failures in 3 minutes
+      - series: 'homelab_fileserver_logins_total{result="unknown_user"}'
+        values: "0x20 0+1x6"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: FileServerPasswordGuessing
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: FileServerPasswordGuessing
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Many failed file server sign-ins"
+              description: "38 failed sign-ins in the last 5 minutes. Someone may be guessing passwords."
+              fix: "Check the auth bridge log (docker compose logs authbridge) for the account and address. The file server blocks addresses that keep failing."
+
+  - name: no verified backup for over 26 hours is critical
+    interval: 5m
+    input_series:
+      - series: 'homelab_backup_last_success_timestamp_seconds{job="backup"}'
+        values: "0x400"                    # the last backup finished at time 0, then nothing for 33 hours
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: BackupMissing
+        exp_alerts: []
+      - eval_time: 28h
+        alertname: BackupMissing
+        exp_alerts:
+          - exp_labels: { severity: critical, job: backup }
+            exp_annotations:
+              summary: "No verified backup for over a day"
+              description: "The last verified backup finished 1d 4h 0m 0s ago."
+              fix: "Read docker compose logs backup for the reason, fix it, then take one now: curl -X POST http://localhost:9200/run"
+
+  - name: a failed backup run warns straight away
+    interval: 1m
+    input_series:
+      - series: 'homelab_backup_runs_total{result="failed", job="backup"}'
+        values: "0 0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: BackupFailed
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: BackupFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, result: failed, job: backup }
+            exp_annotations:
+              summary: "A backup failed"
+              description: "A backup run failed or did not pass its test restore in the last hour. Failed archives are deleted, so older backups are untouched."
+              fix: "Read docker compose logs backup. A full disk or a missing volume are the usual causes."

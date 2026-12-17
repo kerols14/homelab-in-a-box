@@ -1,0 +1,48 @@
+# Every push: unit tests, config checks, then the whole homelab started for real and tested end to end.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit:
+    name: Unit tests and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install pytest ruff ldap3==2.9.1
+      - run: ruff check .
+      - run: python -m pytest -q
+
+  config:
+    name: Config checks (Compose, Prometheus, alert rule tests, Alertmanager)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose file is valid
+        run: docker compose config --quiet
+      - name: Prometheus config and rules are valid
+        run: docker run --rm -v "$PWD/monitoring/prometheus:/p" -w /p --entrypoint promtool prom/prometheus:v3.9.0 check config prometheus.yml
+      - name: Alert rules fire when they should (promtool unit tests)
+        run: docker run --rm -v "$PWD/monitoring/prometheus:/p" -w /p --entrypoint promtool prom/prometheus:v3.9.0 test rules tests/alerts_test.yml
+      - name: Alertmanager config is valid
+        run: docker run --rm -v "$PWD/monitoring/alertmanager:/a" --entrypoint amtool prom/alertmanager:v0.29.0 check-config /a/alertmanager.yml
+      - name: Dashboard JSON is up to date with its generator
+        run: python scripts/build_dashboard.py && git diff --exit-code monitoring/grafana/dashboards/homelab.json
+
+  end-to-end:
+    name: Start everything and run the smoke test
+    needs: [unit, config]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - run: python scripts/smoke_test.py --restore
+      - name: Logs, if something failed
+        if: failure()
+        run: docker compose logs --no-color --tail 80
+      - if: always()
+        run: docker compose down -v

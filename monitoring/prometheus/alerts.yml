@@ -1,0 +1,87 @@
+# Alert rules. When one stays true for its "for" time, Alertmanager emails the IT team.
+groups:
+  - name: services
+    rules:
+      - alert: ServiceDown
+        expr: probe_success == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.service }} is down"
+          description: "{{ $labels.service }} ({{ $labels.instance }}) has not answered for over a minute."
+          fix: "Run docker compose logs --tail 50 {{ $labels.container }} to see why, then docker compose restart {{ $labels.container }}."
+
+      - alert: ServiceSlow
+        expr: probe_duration_seconds{job="services-http"} > 2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.service }} is slow"
+          description: "{{ $labels.service }} has taken over 2 seconds to answer for 5 minutes."
+          fix: "Look at CPU and memory on the Grafana dashboard. A busy host makes every service slow."
+
+  - name: security
+    rules:
+      - alert: FileServerPasswordGuessing
+        expr: sum(increase(homelab_fileserver_logins_total{result=~"bad_password|unknown_user"}[5m])) > 10
+        labels: { severity: warning }
+        annotations:
+          summary: "Many failed file server sign-ins"
+          description: "{{ $value | printf \"%.0f\" }} failed sign-ins in the last 5 minutes. Someone may be guessing passwords."
+          fix: "Check the auth bridge log (docker compose logs authbridge) for the account and address. The file server blocks addresses that keep failing."
+
+      - alert: DirectoryUnreachable
+        expr: up{job="authbridge"} == 1 and on() (sum(increase(homelab_fileserver_logins_total{result="directory_error"}[5m])) > 0)
+        labels: { severity: critical }
+        annotations:
+          summary: "The file server can't reach the directory"
+          description: "Sign-ins are failing because the auth bridge can't talk to LDAP. Nobody can open files."
+          fix: "Check the directory container: docker compose logs directory."
+
+  - name: host
+    rules:
+      - alert: HostLowDiskSpace
+        expr: (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) < 0.10
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Less than 10% disk space left"
+          description: "The disk holding the homelab is {{ $value | humanizePercentage }} free."
+          fix: "Clean up with docker system prune, or move old files off the file server."
+
+      - alert: HostHighMemory
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memory use above 90%"
+          description: "Memory has been {{ $value | humanizePercentage }} used for 5 minutes."
+          fix: "Find the busy container with docker stats."
+
+  - name: backups
+    rules:
+      - alert: BackupMissing
+        expr: time() - homelab_backup_last_success_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "No verified backup for over a day"
+          description: "The last verified backup finished {{ $value | humanizeDuration }} ago."
+          fix: "Read docker compose logs backup for the reason, fix it, then take one now: curl -X POST http://localhost:9200/run"
+
+      - alert: BackupFailed
+        expr: increase(homelab_backup_runs_total{result="failed"}[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A backup failed"
+          description: "A backup run failed or did not pass its test restore in the last hour. Failed archives are deleted, so older backups are untouched."
+          fix: "Read docker compose logs backup. A full disk or a missing volume are the usual causes."
+
+      - alert: BackupServiceDown
+        expr: up{job="backup"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The backup service is not running"
+          description: "Prometheus can't reach the backup service, so backups are not being taken."
+          fix: "docker compose up -d backup, then docker compose logs backup."

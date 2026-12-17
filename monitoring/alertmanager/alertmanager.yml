@@ -1,0 +1,31 @@
+# Where alerts go. Here: email to the IT team, caught by Mailpit (http://localhost:8025).
+# For a real office, point smarthost at your mail server, or add a Microsoft Teams or Slack receiver.
+global:
+  smtp_smarthost: mailpit:1025
+  smtp_from: homelab-alerts@riverbend.lan
+  smtp_require_tls: false
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: it-team
+  group_by: [alertname, container]   # the three file server checks failing together send one email, not three
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: it-team
+    email_configs:
+      - to: it-team@riverbend.lan
+        send_resolved: true
+        html: '{{ template "riverbend.email" . }}'
+        headers:
+          Subject: '[{{ .Status | toUpper }}] {{ if .CommonAnnotations.summary }}{{ .CommonAnnotations.summary }}{{ else }}{{ .CommonLabels.alertname }}: {{ .CommonLabels.container }} ({{ .Alerts | len }} health checks){{ end }}'
+
+# Don't send the same news twice: when the directory itself is down, the auth bridge's
+# "can't reach the directory" alert adds nothing.
+inhibit_rules:
+  - source_matchers: [alertname="ServiceDown", container="directory"]
+    target_matchers: [alertname="DirectoryUnreachable"]
